@@ -240,7 +240,3 @@ Für weitere Unterstützung:
 - Konsultieren Sie die [Voxel Turf Wiki](https://wiki.voxelturf.net/)
 - Besuchen Sie die [Pterodactyl Dokumentation](https://pterodactyl.io/)
 - Überprüfen Sie die Server-Logs für spezifische Fehlermeldungen
-
-## Lizenz
-
-Dieses Egg wird unter der MIT Lizenz bereitgestellt.
