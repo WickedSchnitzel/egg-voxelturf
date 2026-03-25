@@ -1,0 +1,194 @@
+{
+    "_comment": "DO NOT EDIT: FILE GENERATED AUTOMATICALLY BY PTERODACTYL PANEL - PTERODACTYL.IO",
+    "meta": {
+        "version": "PTDL_v2",
+        "update_url": null
+    },
+    "exported_at": "2026-03-18T18:13:00+00:00",
+    "name": "Voxel Turf",
+    "author": "custom@pterodactyl.io",
+    "description": "Voxel Turf is a block based City Builder/Action Adventure game. Run your own dedicated server and build your voxel city!",
+    "features": [
+        "steam_disk_space"
+    ],
+    "docker_images": {
+        "ghcr.io/pelican-eggs/steamcmd:debian": "ghcr.io/pelican-eggs/steamcmd:debian"
+    },
+    "file_denylist": [],
+    "startup": "bash start.sh",
+    "config": {
+        "files": "{}",
+        "startup": "{\r\n    \"done\": \"Server started successfully\"\r\n}",
+        "logs": "{}",
+        "stop": "^HUP"
+    },
+    "scripts": {
+        "installation": {
+            "script": "#!/bin/bash\\r\\n\\r\\ndpkg --add-architecture i386\\r\\napt-get update\\r\\napt-get install -y libsdl2-2.0-0:amd64 libsdl2-net-2.0-0:amd64 libsdl2-2.0-0:i386 libsdl2-net-2.0-0:i386 lib32gcc-s1\\r\\n\\r\\ncd /tmp\\r\\ncurl -sSL -o steamcmd.tar.gz https://steamcdn-a.akamaihd.net/client/installer/steamcmd_linux.tar.gz\\r\\nmkdir -p /mnt/server/steamcmd\\r\\ntar -xzvf steamcmd.tar.gz -C /mnt/server/steamcmd\\r\\ncd /mnt/server/steamcmd\\r\\n\\r\\nchown -R root:root /mnt\\r\\nexport HOME=/mnt/server\\r\\n\\r\\n./steamcmd.sh +force_install_dir /mnt/server +login anonymous +app_update ${SRCDS_APPID} $( [[ -z ${SRCDS_BETAID} ]] || printf %s \\\"-beta ${SRCDS_BETAID}\\\" ) $( [[ -z ${SRCDS_BETAPASS} ]] || printf %s \\\"-betapassword ${SRCDS_BETAPASS}\\\" ) validate +exit\\r\\n\\r\\nmkdir -p /mnt/server/.steam/sdk{32,64}\\r\\ncp -v linux32/steamclient.so /mnt/server/.steam/sdk32/steamclient.so\\r\\ncp -v linux64/steamclient.so /mnt/server/.steam/sdk64/steamclient.so\\r\\n\\r\\ncd /mnt/server\\r\\nif [[ ! -f \\\"./vtserver\\\" ]]; then\\r\\n    echo -e \\\"\\\\n\\\\nSteamCMD failed to install the Voxel Turf Dedicated Server!\\\"\\r\\n    echo -e \\\"\\\\tTry reinstalling the server again.\\\\n\\\"\\r\\n    exit 1\\r\\nelse\\r\\n    chmod +x vtserver\\r\\nfi\\r\\n\\r\\necho -e \\\"\\\\nCopying SDL2 libraries to server directory...\\\"\\r\\nmkdir -p /mnt/server/libs\\r\\ncp -v /usr/lib/x86_64-linux-gnu/libSDL2-2.0.so.0* /mnt/server/libs/ 2>/dev/null || true\\r\\ncp -v /usr/lib/x86_64-linux-gnu/libSDL2_net-2.0.so.0* /mnt/server/libs/ 2>/dev/null || true\\r\\nls -la /mnt/server/libs/\\r\\necho \\\"SDL2 libraries copied (64-bit only).\\\"\\r\\n\\r\\nmkdir -p /mnt/server/settings\\r\\n\\r\\nif [[ -n \\\"${ADMIN_STEAMID}\\\" ]]; then\\r\\n    echo \\\"%ADMINS ;${ADMIN_STEAMID}\\\" > /mnt/server/settings/globalpermissions.txt\\r\\n    echo -e \\\"Admin SteamID ${ADMIN_STEAMID} configured successfully!\\\"\\r\\nelse\\r\\n    echo '%ADMINS ;' > /mnt/server/settings/globalpermissions.txt\\r\\n    echo -e \\\"No Admin SteamID specified. You can configure it manually in settings/globalpermissions.txt\\\"\\r\\nfi\\r\\n\\r\\nif [[ -n \\\"${WORKSHOP_MODS}\\\" ]]; then\\r\\n    echo -e \\\"\\\\nInstalling Workshop Mods...\\\"\\r\\n    cd /mnt/server/steamcmd\\r\\n    mkdir -p /mnt/server/workshop\\r\\n    WORKSHOP_CMD=\\\"./steamcmd.sh +login anonymous +force_install_dir /mnt/server/workshop\\\"\\r\\n    IFS=',' read -ra MOD_IDS <<< \\\"${WORKSHOP_MODS}\\\"\\r\\n    for mod_id in \\\"${MOD_IDS[@]}\\\"; do\\r\\n        mod_id=$(echo \\\"$mod_id\\\" | xargs)\\r\\n        if [[ -n \\\"$mod_id\\\" ]]; then\\r\\n            WORKSHOP_CMD=\\\"$WORKSHOP_CMD +workshop_download_item 404530 $mod_id\\\"\\r\\n        fi\\r\\n    done\\r\\n    WORKSHOP_CMD=\\\"$WORKSHOP_CMD +quit\\\"\\r\\n    eval $WORKSHOP_CMD\\r\\n    cd /mnt/server\\r\\n    rm -rf mods\\r\\n    ln -s workshop/steamapps/workshop/content/404530/ mods\\r\\n    echo -e \\\"Workshop Mods installation completed!\\\"\\r\\nelse\\r\\n    echo -e \\\"\\\\nNo Workshop Mods specified, skipping mod installation.\\\"\\r\\nfi\\r\\n\\r\\ncat > /mnt/server/start.sh << 'EOFSCRIPT'\\r\\n#!/bin/bash\\r\\ncd /home/container\\r\\n\\r\\n# Update server if AUTO_UPDATE is enabled\\r\\nif [ \\\"${AUTO_UPDATE}\\\" == \\\"1\\\" ]; then\\r\\n    echo \\\"========================================\\\"\\r\\n    echo \\\"Checking for Voxel Turf server updates...\\\"\\r\\n    echo \\\"========================================\\\"\\r\\n    \\r\\n    if [ -n \\\"${SRCDS_APPID}\\\" ]; then\\r\\n        if [ \\\"${VALIDATE}\\\" == \\\"1\\\" ] || [ \\\"${VALIDATE}\\\" == \\\"true\\\" ]; then\\r\\n            echo \\\"Running update with validation...\\\"\\r\\n            /home/container/steamcmd/steamcmd.sh +force_install_dir /home/container +login anonymous +app_update ${SRCDS_APPID} validate +quit\\r\\n        else\\r\\n            echo \\\"Running update...\\\"\\r\\n            /home/container/steamcmd/steamcmd.sh +force_install_dir /home/container +login anonymous +app_update ${SRCDS_APPID} +quit\\r\\n        fi\\r\\n        echo \\\"Update check complete.\\\"\\r\\n    fi\\r\\n    echo \\\"========================================\\\"\\r\\nfi\\r\\n\\r\\n# Set library path for SDL2\\r\\nexport LD_LIBRARY_PATH=\\\"/home/container/libs:${LD_LIBRARY_PATH}\\\"\\r\\n\\r\\n# Start the server\\r\\necho \\\"Starting Voxel Turf Server...\\\"\\r\\n/home/container/vtserver --serverName \\\"${SERVER_NAME}\\\" --saveGame \\\"${SAVE_GAME}\\\" --publicGame ${PUBLIC_GAME} --dedicated ON --difficulty ${DIFFICULTY} --maxPlayers ${MAX_PLAYERS} --newGame ${NEW_GAME} --gameMode \\\"${GAME_MODE}\\\" --genmap ${MAP_WIDTH} ${MAP_HEIGHT} $(if [ -n \\\"${RANDOM_SEED}\\\" ]; then echo \\\"--randomSeed \\\\\\\"${RANDOM_SEED}\\\\\\\"\\\"; fi) --port ${SERVER_PORT}\\r\\nEOFSCRIPT\\r\\n\\r\\nchmod +x /mnt/server/start.sh\\r\\n\\r\\necho -e \\\"\\\\nVoxel Turf Dedicated Server successfully installed!\\\\n\\\"",
+            "container": "ghcr.io/pelican-eggs/installers:debian",
+            "entrypoint": "/bin/bash"
+        }
+    },
+    "variables": [
+        {
+            "name": "[REQUIRED] Server Name",
+            "description": "The name of your Voxel Turf server that will appear in the server browser.",
+            "env_variable": "SERVER_NAME",
+            "default_value": "Voxel Turf Server",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|string|max:64",
+            "field_type": "text"
+        },
+        {
+            "name": "[REQUIRED] Save Game Name",
+            "description": "The name of the save game file.",
+            "env_variable": "SAVE_GAME",
+            "default_value": "voxelturf_save",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|string|max:32",
+            "field_type": "text"
+        },
+        {
+            "name": "Public Game",
+            "description": "Set to ON to make the server public, OFF for private.",
+            "env_variable": "PUBLIC_GAME",
+            "default_value": "ON",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|string|in:ON,OFF",
+            "field_type": "text"
+        },
+        {
+            "name": "Difficulty",
+            "description": "Game difficulty level (0-2, where 0 is easiest).",
+            "env_variable": "DIFFICULTY",
+            "default_value": "1",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|integer|between:0,2",
+            "field_type": "text"
+        },
+        {
+            "name": "Max Players",
+            "description": "Maximum number of players allowed on the server.",
+            "env_variable": "MAX_PLAYERS",
+            "default_value": "8",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|integer|between:1,32",
+            "field_type": "text"
+        },
+        {
+            "name": "Game Mode",
+            "description": "Game mode to use (Turf, Creative, etc).",
+            "env_variable": "GAME_MODE",
+            "default_value": "Turf",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|string|in:Turf,Creative",
+            "field_type": "text"
+        },
+        {
+            "name": "Map Width",
+            "description": "Width of the generated map in blocks.",
+            "env_variable": "MAP_WIDTH",
+            "default_value": "2048",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|integer|between:512,8192",
+            "field_type": "text"
+        },
+        {
+            "name": "Map Height",
+            "description": "Height of the generated map in blocks.",
+            "env_variable": "MAP_HEIGHT",
+            "default_value": "2048",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|integer|between:512,8192",
+            "field_type": "text"
+        },
+        {
+            "name": "Random Seed",
+            "description": "Random seed for world generation. Leave empty for random seed.",
+            "env_variable": "RANDOM_SEED",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "string|nullable|max:16",
+            "field_type": "text"
+        },
+        {
+            "name": "New Game",
+            "description": "WARNING: ON will DELETE existing save! Only use ON for first start to create new world. Set to OFF to load existing save game.",
+            "env_variable": "NEW_GAME",
+            "default_value": "OFF",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|string|in:ON,OFF",
+            "field_type": "text"
+        },
+        {
+            "name": "Automatic Updates",
+            "description": "Quickly checks for any server updates on startup, and updates if necessary. (1 Enable | 0 Disable)",
+            "env_variable": "AUTO_UPDATE",
+            "default_value": "1",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "boolean",
+            "field_type": "text"
+        },
+        {
+            "name": "[Repair] Validate Server Files",
+            "description": "Leave empty (no value) for OFF or type \"true\" or \"1\" for ON. Validates all server files when Automatic Updates is enabled. Note: This will significantly increase server startup times, so it is recommended to only enable this when needed.",
+            "env_variable": "VALIDATE",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "string|nullable",
+            "field_type": "text"
+        },
+        {
+            "name": "[Advanced] Branch Name",
+            "description": "[Accepted Values: \"public\", \"beta\", or leave empty to use the primary branch of the server] Used to download or switch to a non-primary branch of the game server. \"Automatic Updates\" and \"Validate Server Files\" must be set to \"1\" to switch branches if the server is already installed.",
+            "env_variable": "SRCDS_BETAID",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "string|nullable|in:public,beta",
+            "field_type": "text"
+        },
+        {
+            "name": "Workshop Mods",
+            "description": "Comma-separated list of Steam Workshop item IDs to install (e.g., 1139738481,1146791667,1147901316). Leave empty to skip mod installation. Find Workshop IDs in the Steam Workshop URL.",
+            "env_variable": "WORKSHOP_MODS",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "string|nullable",
+            "field_type": "text"
+        },
+        {
+            "name": "Admin SteamID",
+            "description": "Your SteamID3 for admin permissions (e.g., 145678 from [U:1:145678]). Find it at https://steamid.co/. Leave empty to configure manually later.",
+            "env_variable": "ADMIN_STEAMID",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "string|nullable",
+            "field_type": "text"
+        },
+        {
+            "name": "[Advanced] Voxel Turf Dedicated Server App ID",
+            "description": "Steam App ID used for installation and updates. Rarely needs to be changed.",
+            "env_variable": "SRCDS_APPID",
+            "default_value": "526340",
+            "user_viewable": false,
+            "user_editable": false,
+            "rules": "required|integer|min:1",
+            "field_type": "text"
+        }
+    ]
+}

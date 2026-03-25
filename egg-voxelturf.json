@@ -1,0 +1,204 @@
+{
+    "_comment": "DO NOT EDIT: FILE GENERATED AUTOMATICALLY BY PTERODACTYL PANEL - PTERODACTYL.IO",
+    "meta": {
+        "version": "PTDL_v2",
+        "update_url": null
+    },
+    "exported_at": "2026-03-18T18:13:00+00:00",
+    "name": "Voxel Turf",
+    "author": "custom@pterodactyl.io",
+    "description": "Voxel Turf is a block based City Builder/Action Adventure game. Run your own dedicated server and build your voxel city!",
+    "features": [
+        "steam_disk_space"
+    ],
+    "docker_images": {
+        "ghcr.io/pelican-eggs/steamcmd:debian": "ghcr.io/pelican-eggs/steamcmd:debian"
+    },
+    "file_denylist": [],
+    "startup": "bash start.sh",
+    "config": {
+        "files": "{}",
+        "startup": "{\r\n    \"done\": \"Server script loaded successfully\"\r\n}",
+        "logs": "{}",
+        "stop": "^HUP"
+    },
+    "scripts": {
+        "installation": {
+            "script": "#!/bin/bash\r\n\r\ndpkg --add-architecture i386\r\napt-get update\r\napt-get install -y libsdl2-2.0-0:amd64 libsdl2-net-2.0-0:amd64 libsdl2-mixer-2.0-0:amd64 libsdl2-2.0-0:i386 libsdl2-net-2.0-0:i386 libsdl2-mixer-2.0-0:i386 lib32gcc-s1\r\n\r\ncd /tmp\r\ncurl -sSL -o steamcmd.tar.gz https://steamcdn-a.akamaihd.net/client/installer/steamcmd_linux.tar.gz\r\nmkdir -p /mnt/server/steamcmd\r\ntar -xzvf steamcmd.tar.gz -C /mnt/server/steamcmd\r\ncd /mnt/server/steamcmd\r\n\r\nchown -R root:root /mnt\r\nexport HOME=/mnt/server\r\n\r\nBETA_BRANCH=\"\"\r\nif [[ -n \"${SRCDS_BETAID}\" ]]; then\r\n    echo \"Installing with beta branch: ${SRCDS_BETAID}\"\r\n    BETA_BRANCH=\"-beta ${SRCDS_BETAID}\"\r\nelse\r\n    echo \"Installing default branch\"\r\nfi\r\n\r\n./steamcmd.sh +force_install_dir /mnt/server +login anonymous +app_update ${SRCDS_APPID} ${BETA_BRANCH} validate +exit\r\n\r\nmkdir -p /mnt/server/.steam/sdk{32,64}\r\ncp -v linux32/steamclient.so /mnt/server/.steam/sdk32/steamclient.so\r\ncp -v linux64/steamclient.so /mnt/server/.steam/sdk64/steamclient.so\r\n\r\ncd /mnt/server\r\necho -e \"\\n\\nChecking installation...\"\r\necho \"Files in /mnt/server:\"\r\nls -la /mnt/server/ | head -n 30\r\necho \"\\nLooking for vtserver binary...\"\r\nfind /mnt/server -name \"vtserver*\" -o -name \"VoxelTurf*\" 2>/dev/null | head -n 10\r\n\r\nif [[ ! -f \"./vtserver\" ]]; then\r\n    echo -e \"\\n\\nWARNING: vtserver binary not found in expected location!\"\r\n    echo -e \"Installation may have succeeded but files are in unexpected location.\"\r\n    echo -e \"Continuing anyway...\\n\"\r\nelse\r\n    chmod +x vtserver\r\n    echo \"vtserver found and marked as executable\"\r\nfi\r\n\r\necho -e \"\\nCopying SDL2 libraries to server directory...\"\r\nmkdir -p /mnt/server/libs\r\ncp -v /usr/lib/x86_64-linux-gnu/libSDL2-2.0.so.0* /mnt/server/libs/ 2>/dev/null || true\r\ncp -v /usr/lib/x86_64-linux-gnu/libSDL2_net-2.0.so.0* /mnt/server/libs/ 2>/dev/null || true\r\ncp -v /usr/lib/x86_64-linux-gnu/libSDL2_mixer-2.0.so.0* /mnt/server/libs/ 2>/dev/null || true\r\nls -la /mnt/server/libs/\r\necho \"SDL2 libraries copied (64-bit: SDL2, SDL2_net, SDL2_mixer).\"\r\n\r\nmkdir -p /mnt/server/settings\r\n\r\nif [[ -n \"${ADMIN_STEAMID}\" ]]; then\r\n    echo \"%ADMINS ;${ADMIN_STEAMID}\" > /mnt/server/settings/globalpermissions.txt\r\n    echo -e \"Admin SteamID ${ADMIN_STEAMID} configured successfully!\"\r\nelse\r\n    echo '%ADMINS ;' > /mnt/server/settings/globalpermissions.txt\r\n    echo -e \"No Admin SteamID specified. You can configure it manually in settings/globalpermissions.txt\"\r\nfi\r\n\r\nif [[ -n \"${WORKSHOP_MODS}\" ]] || [[ -n \"${WORKSHOP_COLLECTIONS}\" ]]; then\r\n    echo -e \"\\nInstalling Workshop Mods...\"\r\n    cd /mnt/server/steamcmd\r\n    mkdir -p /mnt/server/workshop\r\n    \r\n    # Collect all mod IDs\r\n    ALL_MOD_IDS=\"\"\r\n    \r\n    # Add individual mod IDs\r\n    if [[ -n \"${WORKSHOP_MODS}\" ]]; then\r\n        echo \"Processing individual Workshop Mods...\"\r\n        ALL_MOD_IDS=\"${WORKSHOP_MODS}\"\r\n    fi\r\n    \r\n    # Process collections\r\n    if [[ -n \"${WORKSHOP_COLLECTIONS}\" ]]; then\r\n        echo \"Processing Workshop Collections...\"\r\n        IFS=',' read -ra COLLECTION_IDS <<< \"${WORKSHOP_COLLECTIONS}\"\r\n        for collection_id in \"${COLLECTION_IDS[@]}\"; do\r\n            collection_id=$(echo \"$collection_id\" | xargs)\r\n            if [[ -n \"$collection_id\" ]]; then\r\n                echo \"Fetching mods from collection: $collection_id\"\r\n                COLLECTION_URL=\"https://steamcommunity.com/sharedfiles/filedetails/?id=${collection_id}\"\r\n                COLLECTION_MODS=$(curl -s \"${COLLECTION_URL}\" | grep -oP 'id=\\K[0-9]+(?=\">)' | grep -v \"${collection_id}\" | grep -v \"^404530$\" | head -n 50)\r\n                \r\n                if [[ -n \"$COLLECTION_MODS\" ]]; then\r\n                    echo \"Found $(echo \"$COLLECTION_MODS\" | wc -l) mods in collection $collection_id\"\r\n                    for mod_id in $COLLECTION_MODS; do\r\n                        if [[ -n \"$ALL_MOD_IDS\" ]]; then\r\n                            ALL_MOD_IDS=\"${ALL_MOD_IDS},${mod_id}\"\r\n                        else\r\n                            ALL_MOD_IDS=\"${mod_id}\"\r\n                        fi\r\n                    done\r\n                else\r\n                    echo \"WARNING: Could not fetch mods from collection $collection_id\"\r\n                fi\r\n            fi\r\n        done\r\n    fi\r\n    \r\n    # Download all mods\r\n    if [[ -n \"$ALL_MOD_IDS\" ]]; then\r\n        WORKSHOP_CMD=\"./steamcmd.sh +login anonymous +force_install_dir /mnt/server/workshop\"\r\n        IFS=',' read -ra MOD_IDS <<< \"${ALL_MOD_IDS}\"\r\n        declare -A UNIQUE_MODS\r\n        for mod_id in \"${MOD_IDS[@]}\"; do\r\n            mod_id=$(echo \"$mod_id\" | xargs)\r\n            if [[ -n \"$mod_id\" ]] && [[ -z \"${UNIQUE_MODS[$mod_id]}\" ]]; then\r\n                WORKSHOP_CMD=\"$WORKSHOP_CMD +workshop_download_item 404530 $mod_id\"\r\n                UNIQUE_MODS[$mod_id]=1\r\n            fi\r\n        done\r\n        WORKSHOP_CMD=\"$WORKSHOP_CMD +quit\"\r\n        eval $WORKSHOP_CMD\r\n        cd /mnt/server\r\n        rm -rf mods\r\n        ln -s workshop/steamapps/workshop/content/404530/ mods\r\n        echo -e \"Workshop Mods installation completed! (${#UNIQUE_MODS[@]} unique mods)\"\r\n    else\r\n        echo \"No mods to download.\"\r\n    fi\r\nelse\r\n    echo -e \"\\nNo Workshop Mods or Collections specified, skipping mod installation.\"\r\nfi\r\n\r\ncat > /mnt/server/start.sh << 'EOFSCRIPT'\r\n#!/bin/bash\r\ncd /home/container\r\n\r\n# Update server if AUTO_UPDATE is enabled\r\nif [ \"${AUTO_UPDATE}\" == \"1\" ]; then\r\n    echo \"========================================\"\r\n    echo \"Checking for Voxel Turf server updates...\"\r\n    echo \"========================================\"\r\n    \r\n    if [ -n \"${SRCDS_APPID}\" ]; then\r\n        if [ \"${VALIDATE}\" == \"ON\" ]; then\r\n            echo \"Running update with validation...\"\r\n            /home/container/steamcmd/steamcmd.sh +force_install_dir /home/container +login anonymous +app_update ${SRCDS_APPID} validate +quit\r\n        else\r\n            echo \"Running update...\"\r\n            /home/container/steamcmd/steamcmd.sh +force_install_dir /home/container +login anonymous +app_update ${SRCDS_APPID} +quit\r\n        fi\r\n        echo \"Update check complete.\"\r\n    fi\r\n    echo \"========================================\"\r\nfi\r\n\r\n# Update Workshop Mods if KEEP_MODS_UPDATED is enabled\r\nif [ \"${KEEP_MODS_UPDATED}\" == \"ON\" ] && ([ -n \"${WORKSHOP_MODS}\" ] || [ -n \"${WORKSHOP_COLLECTIONS}\" ]); then\r\n    echo \"========================================\"\r\n    echo \"Updating Workshop Mods...\"\r\n    echo \"========================================\"\r\n    \r\n    # Create workshop download directory\r\n    mkdir -p /home/container/workshop\r\n    \r\n    # Collect all mod IDs (from individual mods and collections)\r\n    ALL_MOD_IDS=\"\"\r\n    \r\n    # Add individual mod IDs\r\n    if [ -n \"${WORKSHOP_MODS}\" ]; then\r\n        echo \"Processing individual Workshop Mods...\"\r\n        ALL_MOD_IDS=\"${WORKSHOP_MODS}\"\r\n    fi\r\n    \r\n    # Process collections and extract mod IDs\r\n    if [ -n \"${WORKSHOP_COLLECTIONS}\" ]; then\r\n        echo \"Processing Workshop Collections...\"\r\n        IFS=',' read -ra COLLECTION_IDS <<< \"${WORKSHOP_COLLECTIONS}\"\r\n        for collection_id in \"${COLLECTION_IDS[@]}\"; do\r\n            collection_id=$(echo \"$collection_id\" | xargs)\r\n            if [ -n \"$collection_id\" ]; then\r\n                echo \"Fetching mods from collection: $collection_id\"\r\n                \r\n                # Try to fetch collection details from Steam API\r\n                COLLECTION_URL=\"https://steamcommunity.com/sharedfiles/filedetails/?id=${collection_id}\"\r\n                COLLECTION_MODS=$(curl -s \"${COLLECTION_URL}\" | grep -oP 'id=\\K[0-9]+(?=\">)' | grep -v \"${collection_id}\" | grep -v \"^404530$\" | head -n 50)\r\n                \r\n                if [ -n \"$COLLECTION_MODS\" ]; then\r\n                    echo \"Found $(echo \"$COLLECTION_MODS\" | wc -l) mods in collection $collection_id\"\r\n                    # Add collection mods to the list\r\n                    for mod_id in $COLLECTION_MODS; do\r\n                        if [ -n \"$ALL_MOD_IDS\" ]; then\r\n                            ALL_MOD_IDS=\"${ALL_MOD_IDS},${mod_id}\"\r\n                        else\r\n                            ALL_MOD_IDS=\"${mod_id}\"\r\n                        fi\r\n                    done\r\n                else\r\n                    echo \"WARNING: Could not fetch mods from collection $collection_id (Steam API error or invalid ID)\"\r\n                    echo \"Please add individual mod IDs to 'Workshop Mods' field instead.\"\r\n                fi\r\n            fi\r\n        done\r\n    fi\r\n    \r\n    # Download all collected mod IDs\r\n    if [ -n \"$ALL_MOD_IDS\" ]; then\r\n        # Build SteamCMD command for workshop items\r\n        WORKSHOP_CMD=\"/home/container/steamcmd/steamcmd.sh +login anonymous +force_install_dir /home/container/workshop\"\r\n        \r\n        # Parse comma-separated workshop IDs and add them to the command\r\n        IFS=',' read -ra MOD_IDS <<< \"${ALL_MOD_IDS}\"\r\n        UNIQUE_MODS=()\r\n        for mod_id in \"${MOD_IDS[@]}\"; do\r\n            # Trim whitespace\r\n            mod_id=$(echo \"$mod_id\" | xargs)\r\n            if [ -n \"$mod_id\" ] && [[ ! \" ${UNIQUE_MODS[@]} \" =~ \" ${mod_id} \" ]]; then\r\n                echo \"Downloading/Updating Workshop item: $mod_id\"\r\n                WORKSHOP_CMD=\"$WORKSHOP_CMD +workshop_download_item 404530 $mod_id\"\r\n                UNIQUE_MODS+=(\"$mod_id\")\r\n            fi\r\n        done\r\n        \r\n        WORKSHOP_CMD=\"$WORKSHOP_CMD +quit\"\r\n        \r\n        # Execute the workshop download command\r\n        eval $WORKSHOP_CMD\r\n        \r\n        # Create symbolic link for mods if it doesn't exist\r\n        if [ ! -L \"/home/container/mods\" ]; then\r\n            rm -rf /home/container/mods\r\n            ln -s /home/container/workshop/steamapps/workshop/content/404530/ /home/container/mods\r\n        fi\r\n        \r\n        echo \"Workshop Mods update completed! (${#UNIQUE_MODS[@]} unique mods)\"\r\n    else\r\n        echo \"No mods to download.\"\r\n    fi\r\n    \r\n    echo \"========================================\"\r\nfi\r\n\r\n# Set library path for SDL2\r\nexport LD_LIBRARY_PATH=\"/home/container/libs:${LD_LIBRARY_PATH}\"\r\n\r\n# Create serverscript.lua if it doesn't exist\r\nmkdir -p \"/home/container/savegames/${SAVE_GAME}\"\r\nif [ ! -f \"/home/container/savegames/${SAVE_GAME}/serverscript.lua\" ]; then\r\n    echo \"Creating default serverscript.lua for savegame: ${SAVE_GAME}\"\r\n    cat > \"/home/container/savegames/${SAVE_GAME}/serverscript.lua\" << 'EOFLUASCRIPT'\r\n-- Voxel Turf Server Script\r\n-- Minimal script to prevent server crashes\r\n-- Based on wiki example: https://wiki.voxelturf.net/wiki/Running_a_Dedicated_Server#serverscript.lua\r\n\r\n-- Set Message of the Day\r\nlocal NH = turf.NetworkHandler.getInstance();\r\nif NH then\r\n    NH:setMessageOfTheDay(\"Welcome to the server!\");\r\nend\r\n\r\n-- Custom function hooks (optional)\r\ncustomFunc = customFunc or {};\r\n\r\n-- Called when a new player joins for the first time\r\ncustomFunc.OnNewPlayer_extra = function (GMS, P, I, PCr, W)\r\n    print(\"New player joined: \" .. tostring(P:getName()));\r\nend\r\n\r\nprint(\"Server script loaded successfully!\");\r\nEOFLUASCRIPT\r\nfi\r\n\r\n# Start the server\r\necho \"Starting Voxel Turf Server...\"\r\n/home/container/vtserver --serverName \"${SERVER_NAME}\" --saveGame \"${SAVE_GAME}\" --publicGame ${PUBLIC_GAME} --dedicated ON --difficulty ${DIFFICULTY} --maxPlayers ${MAX_PLAYERS} --gameMode \"${GAME_MODE}\" --genmap ${MAP_WIDTH} ${MAP_HEIGHT} $(if [ -n \"${RANDOM_SEED}\" ]; then echo \"--randomSeed \\\"${RANDOM_SEED}\\\"\"; fi) --port ${SERVER_PORT}\r\nEOFSCRIPT\r\n\r\nchmod +x /mnt/server/start.sh\r\n\r\necho -e \"\\nVoxel Turf Dedicated Server successfully installed!\\n\"",
+            "container": "ghcr.io/pelican-eggs/installers:debian",
+            "entrypoint": "/bin/bash"
+        }
+    },
+    "variables": [
+        {
+            "name": "[REQUIRED] Server Name",
+            "description": "The name of your Voxel Turf server that will appear in the server browser.",
+            "env_variable": "SERVER_NAME",
+            "default_value": "Voxel Turf Server",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|string|max:50",
+            "field_type": "text"
+        },
+        {
+            "name": "[REQUIRED] Save Game Name",
+            "description": "The name of the save game file.",
+            "env_variable": "SAVE_GAME",
+            "default_value": "voxelturf_save",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|string|max:32",
+            "field_type": "text"
+        },
+        {
+            "name": "Public Game",
+            "description": "Set to ON to make the server public, OFF for private.",
+            "env_variable": "PUBLIC_GAME",
+            "default_value": "ON",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|string|in:ON,OFF",
+            "field_type": "text"
+        },
+        {
+            "name": "Difficulty",
+            "description": "Game difficulty level (0-2, where 0 is easiest).",
+            "env_variable": "DIFFICULTY",
+            "default_value": "1",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|integer|between:0,2",
+            "field_type": "text"
+        },
+        {
+            "name": "Max Players",
+            "description": "Maximum number of players allowed on the server.",
+            "env_variable": "MAX_PLAYERS",
+            "default_value": "8",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|integer|min:1",
+            "field_type": "text"
+        },
+        {
+            "name": "Game Mode",
+            "description": "Official modes: Build, Turf, Turf Zero, Strategy, Strategy Zero.",
+            "env_variable": "GAME_MODE",
+            "default_value": "Turf",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|string|max:50",
+            "field_type": "text"
+        },
+        {
+            "name": "Map Width",
+            "description": "Width of the generated map in blocks. Recommended map size: 2048, 4096 or 8192.",
+            "env_variable": "MAP_WIDTH",
+            "default_value": "2048",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|integer|min:128",
+            "field_type": "text"
+        },
+        {
+            "name": "Map Height",
+            "description": "Height of the generated map in blocks. Recommended map size: 2048, 4096 or 8192.",
+            "env_variable": "MAP_HEIGHT",
+            "default_value": "2048",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|integer|min:128",
+            "field_type": "text"
+        },
+        {
+            "name": "Random Seed",
+            "description": "Random seed for world generation. Leave empty for random seed.",
+            "env_variable": "RANDOM_SEED",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "string|nullable|max:16",
+            "field_type": "text"
+        },
+        {
+            "name": "Automatic Updates",
+            "description": "Quickly checks for any server updates on startup, and updates if necessary. (1 Enable | 0 Disable)",
+            "env_variable": "AUTO_UPDATE",
+            "default_value": "1",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "boolean",
+            "field_type": "text"
+        },
+        {
+            "name": "Validate Files",
+            "description": "Validates all server files when Automatic Updates is enabled. This may affect startup times.",
+            "env_variable": "VALIDATE",
+            "default_value": "OFF",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|string|in:ON,OFF",
+            "field_type": "text"
+        },
+        {
+            "name": "[Advanced] Branch Name",
+            "description": "Leave empty to use the stable branch. Other available branches: 'beta', 'experimental', 'oldversionX.X.X' (e.g., 'oldversion1.9.2').",
+            "env_variable": "SRCDS_BETAID",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "string|nullable",
+            "field_type": "text"
+        },
+        {
+            "name": "Workshop Mods",
+            "description": "Comma-separated list of individual Steam Workshop item IDs (e.g., 1139738481,1146791667,1147901316). Find Workshop IDs in the Steam Workshop URL.",
+            "env_variable": "WORKSHOP_MODS",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "string|nullable",
+            "field_type": "text"
+        },
+        {
+            "name": "Workshop Collections",
+            "description": "Comma-separated list of Steam Workshop collection IDs (e.g., 2847563921). The script will automatically download all mods from these collections.",
+            "env_variable": "WORKSHOP_COLLECTIONS",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "string|nullable",
+            "field_type": "text"
+        },
+        {
+            "name": "Keep Mods Updated",
+            "description": "Automatically update Workshop Mods on server start. OFF only installs mods during server installation.",
+            "env_variable": "KEEP_MODS_UPDATED",
+            "default_value": "ON",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|string|in:ON,OFF",
+            "field_type": "text"
+        },
+        {
+            "name": "Admin SteamID",
+            "description": "Your SteamID3 for admin permissions (e.g., 145678 from [U:1:145678]).",
+            "env_variable": "ADMIN_STEAMID",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "string|nullable",
+            "field_type": "text"
+        },
+        {
+            "name": "[Advanced] Voxel Turf Dedicated Server App ID",
+            "description": "Steam App ID for the 'Voxel Turf' Dedicated Server. Default: 526340.",
+            "env_variable": "SRCDS_APPID",
+            "default_value": "526340",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|integer|min:1",
+            "field_type": "text"
+        }
+    ]
+}
